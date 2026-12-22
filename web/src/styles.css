@@ -112,8 +112,9 @@ h4 { font-size: 13px; margin: 14px 0 6px; }
 .undo-bar { left: 12px; top: 12px; }
 .zoom-bar { left: 12px; bottom: 12px; align-items: center; }
 .zoom-label { border: none; background: none; width: 56px; font-size: 12px; font-weight: 600; }
-.selection-bar { top: 12px; left: 50%; transform: translateX(-50%); align-items: center; padding: 4px 8px; gap: 4px; }
+.selection-bar { top: 12px; left: 50%; transform: translateX(-50%); align-items: center; padding: 4px 8px; gap: 4px; flex-wrap: wrap; max-width: min(640px, calc(100% - 24px)); }
 .swatch { width: 22px; height: 22px; border-radius: 50%; border: 1px solid rgba(15,23,42,.15); padding: 0; }
+.bar-sep { width: 1px; height: 20px; background: var(--border); margin: 0 2px; flex-shrink: 0; }
 .menu { position: absolute; left: 48px; bottom: 0; background: #fff; border: 1px solid var(--border); border-radius: 10px; box-shadow: var(--shadow); padding: 6px; width: 270px; display: flex; flex-direction: column; gap: 2px; z-index: 5; }
 .menu button { text-align: left; border: none; background: none; padding: 8px 10px; border-radius: 6px; display: flex; flex-direction: column; gap: 2px; }
 .menu button:hover { background: #F1F5F9; }

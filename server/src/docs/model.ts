@@ -11,11 +11,12 @@ import { randomUUID } from 'node:crypto';
  * object (one moves it, one edits text) both win. Concurrent writes to the *same*
  * field resolve deterministically (Yjs: higher clientID wins for the concurrent op).
  */
-export const OBJECT_TYPES = ['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame'] as const;
+export const OBJECT_TYPES = ['sticky', 'rect', 'ellipse', 'text', 'connector', 'frame', 'draw'] as const;
 export type ObjectType = (typeof OBJECT_TYPES)[number];
 
 export const EDITABLE_FIELDS = [
   'type', 'x', 'y', 'w', 'h', 'text', 'color', 'z', 'from', 'to', 'fontSize', 'label',
+  'points', 'fontFamily', 'textAlign', 'strokeWidth',
 ] as const;
 
 export interface BoardObject {
@@ -28,12 +29,18 @@ export interface BoardObject {
   from?: string | null;
   to?: string | null;
   fontSize?: number;
+  // Freehand ('draw') strokes: points are [x0,y0,x1,y1,...] as fractions of w/h, so
+  // resizing the object rescales the stroke the same way it rescales any other shape.
+  points?: number[];
+  strokeWidth?: number;
+  fontFamily?: 'hand' | 'normal' | 'code';
+  textAlign?: 'left' | 'center' | 'right';
   [k: string]: unknown;
 }
 
 export const DEFAULT_COLORS: Record<ObjectType, string> = {
   sticky: '#FFE58A', rect: '#DCEBFF', ellipse: '#E3F7E8', text: 'transparent',
-  connector: '#475569', frame: '#F8FAFC',
+  connector: '#475569', frame: '#F8FAFC', draw: '#1E293B',
 };
 
 export const objectsMap = (doc: Y.Doc) => doc.getMap<Y.Map<unknown>>('objects');
@@ -57,9 +64,11 @@ function sanitize(fields: Record<string, unknown>) {
   for (const k of EDITABLE_FIELDS) {
     if (!(k in fields)) continue;
     const v = fields[k];
-    if (['x', 'y', 'w', 'h', 'z', 'fontSize'].includes(k)) {
+    if (['x', 'y', 'w', 'h', 'z', 'fontSize', 'strokeWidth'].includes(k)) {
       const n = Number(v);
       if (Number.isFinite(n)) out[k] = n;
+    } else if (k === 'points') {
+      if (Array.isArray(v) && v.length <= 20000 && v.every((n) => typeof n === 'number' && Number.isFinite(n))) out[k] = v;
     } else if (v === null || typeof v === 'string') {
       out[k] = v;
     }

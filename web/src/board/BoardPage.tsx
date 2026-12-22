@@ -10,7 +10,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { SharePanel } from './SharePanel';
 import { exportPDF, exportPNG, exportSVG } from './exporter';
 import { TEMPLATES, placeTemplate } from './templates';
-import { SHAPE_COLORS, STICKY_COLORS, type Obj } from './types';
+import { DRAW_COLORS, FONT_FAMILIES, SHAPE_COLORS, STICKY_COLORS, type Obj, type FontFamily, type TextAlign } from './types';
 import { NotificationBell } from '../pages/NotificationBell';
 
 interface BoardInfo { id: string; title: string; workspace_name: string; role: Role }
@@ -22,6 +22,7 @@ const TOOLS: { id: Tool; icon: string; label: string; key: string; edit?: boolea
   { id: 'sticky', icon: '🗒', label: 'Sticky note', key: 'S', edit: true },
   { id: 'rect', icon: '▭', label: 'Rectangle', key: 'R', edit: true },
   { id: 'ellipse', icon: '◯', label: 'Ellipse', key: 'O', edit: true },
+  { id: 'draw', icon: '✏️', label: 'Draw', key: 'P', edit: true },
   { id: 'text', icon: 'T', label: 'Text', key: 'T', edit: true },
   { id: 'connector', icon: '↗', label: 'Connector (drag from shape to shape)', key: 'C', edit: true },
   { id: 'frame', icon: '⬚', label: 'Frame', key: 'F', edit: true },
@@ -201,7 +202,7 @@ export function BoardPage() {
                   <button onClick={() => { view.fit(store.sorted); setMenu(null); }}>Zoom to fit (Ctrl+0)</button>
                   {editable && <button onClick={stress}>Stress test: add 2,000 objects</button>}
                   <div className="small muted menu-note">{store.objects.size} objects · first sync {store.loadMs ?? '…'} ms</div>
-                  <div className="small muted menu-note">Shortcuts: V H S R O T C F · Space-drag pans · Ctrl/⌘+wheel zooms · Ctrl+Z / Ctrl+Shift+Z · Ctrl+D duplicate · Del</div>
+                  <div className="small muted menu-note">Shortcuts: V H S R O P T C F · Space-drag pans · Ctrl/⌘+wheel zooms · Ctrl+Z / Ctrl+Shift+Z · Ctrl+D duplicate · Del</div>
                 </>
               )}
             </div>
@@ -253,17 +254,37 @@ export function BoardPage() {
   );
 }
 
+const FONT_SIZES: [string, number][] = [['S', 12], ['M', 18], ['L', 28], ['XL', 42]];
+const STROKE_WIDTHS: [string, number][] = [['Thin', 1.5], ['Bold', 3], ['Extra bold', 6]];
+const ALIGNS: [TextAlign, string][] = [['left', '⟸'], ['center', '≡'], ['right', '⟹']];
+
 function SelectionBar({ objs, store, onDelete, onComment, shiftForPanel }: { objs: Obj[]; store: BoardStore; onDelete: () => void; onComment?: () => void; shiftForPanel?: boolean }) {
   const allSticky = objs.every((o) => o.type === 'sticky');
-  const colors = allSticky ? STICKY_COLORS : SHAPE_COLORS;
+  const allDraw = objs.every((o) => o.type === 'draw');
+  const allText = objs.every((o) => o.type === 'text');
+  const colors = allDraw ? DRAW_COLORS : allSticky ? STICKY_COLORS : SHAPE_COLORS;
   const shapes = objs.filter((o) => o.type !== 'connector');
+  const texts = objs.filter((o) => o.type === 'text');
   const setColor = (c: string) => store.updateMany(shapes.map((o) => [o.id, { color: c }]));
-  const font = (d: number) => store.updateMany(shapes.map((o) => [o.id, { fontSize: Math.max(8, Math.min(96, (o.fontSize ?? (o.type === 'text' ? 18 : 14)) + d)) }]));
+  const setSize = (n: number) => store.updateMany(shapes.map((o) => [o.id, { fontSize: n }]));
+  const setFamily = (f: FontFamily) => store.updateMany(texts.map((o) => [o.id, { fontFamily: f }]));
+  const setAlign = (a: TextAlign) => store.updateMany(texts.map((o) => [o.id, { textAlign: a }]));
+  const setStrokeWidth = (n: number) => store.updateMany(shapes.map((o) => [o.id, { strokeWidth: n }]));
   return (
     <div className="selection-bar" style={shiftForPanel ? { transform: 'translateX(calc(-50% - 180px))' } : undefined}>
       <span className="small muted">{objs.length} selected</span>
       {shapes.length > 0 && colors.map((c) => <button key={c} className="swatch" style={{ background: c }} onClick={() => setColor(c)} title={c} />)}
-      {shapes.length > 0 && <><button className="tool sm" onClick={() => font(-2)} title="Smaller text">A−</button><button className="tool sm" onClick={() => font(2)} title="Larger text">A+</button></>}
+      {allDraw && <span className="bar-sep" />}
+      {allDraw && STROKE_WIDTHS.map(([label, n]) => (
+        <button key={label} className="tool sm" title={label} onClick={() => setStrokeWidth(n)}>
+          <span style={{ display: 'inline-block', width: 16, height: Math.min(n, 6), background: '#1E293B', borderRadius: 2 }} />
+        </button>
+      ))}
+      {shapes.length > 0 && <span className="bar-sep" />}
+      {shapes.length > 0 && FONT_SIZES.map(([label, n]) => <button key={label} className="tool sm" title={`Font size ${n}`} onClick={() => setSize(n)}>{label}</button>)}
+      {allText && <span className="bar-sep" />}
+      {allText && FONT_FAMILIES.map((f) => <button key={f.id} className="tool sm" style={{ fontFamily: f.stack }} title={f.label} onClick={() => setFamily(f.id)}>Aa</button>)}
+      {allText && ALIGNS.map(([a, icon]) => <button key={a} className="tool sm" title={`Align ${a}`} onClick={() => setAlign(a)}>{icon}</button>)}
       <button className="tool sm" title="Bring to front" onClick={() => { let z = store.topZ(); store.updateMany(shapes.filter((o) => o.type !== 'frame').map((o) => [o.id, { z: ++z }])); }}>⤒</button>
       {onComment && <button className="tool sm" title="Comment" onClick={onComment}>💬</button>}
       <button className="tool sm danger" title="Delete (Del)" onClick={onDelete}>🗑</button>
