@@ -27,6 +27,12 @@ const fields = {
   // the much higher ceiling than x/y -- this still rejects anything absurd like 1e308.
   z: num.min(-1_000_000).max(1e13),
   from: z.string().max(64).nullable(), to: z.string().max(64).nullable(), fontSize: num.min(4).max(400),
+  // Freehand ('draw') strokes: fractions of w/h, two per point, capped well above any
+  // real stroke so one object can't bloat the doc.
+  points: z.array(z.number().finite()).max(20000),
+  strokeWidth: num.min(0.5).max(40),
+  fontFamily: z.enum(['hand', 'normal', 'code']),
+  textAlign: z.enum(['left', 'center', 'right']),
 };
 const createSchema = z.object({ type: z.enum(OBJECT_TYPES), ...fields }).partial().required({ type: true }).passthrough();
 const patchSchema = z.object({ type: z.enum(OBJECT_TYPES), ...fields }).partial().passthrough();
