@@ -6,10 +6,13 @@ export class ViewState {
   cam: Camera = { x: -200, y: -150, zoom: 1 };
   width = 800;
   height = 600;
-  private onChange: (() => void) | null = null;
+  private listeners = new Set<() => void>();
 
-  setListener(fn: (() => void) | null) { this.onChange = fn; }
-  changed() { this.onChange?.(); }
+  /** Multiple subscribers: the canvas redraws itself, and BoardPage's zoom label/toolbar
+   * re-render too -- a single-slot listener here previously meant only one of them (whichever
+   * called setListener last) ever found out the camera changed. */
+  subscribe(fn: () => void) { this.listeners.add(fn); return () => { this.listeners.delete(fn); }; }
+  changed() { this.listeners.forEach((l) => l()); }
 
   toWorld(sx: number, sy: number) { return { x: sx / this.cam.zoom + this.cam.x, y: sy / this.cam.zoom + this.cam.y }; }
   toScreen(wx: number, wy: number) { return { x: (wx - this.cam.x) * this.cam.zoom, y: (wy - this.cam.y) * this.cam.zoom }; }
