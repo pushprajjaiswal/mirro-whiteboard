@@ -1,4 +1,5 @@
-import type { Camera, Obj } from './types';
+import type { Camera, FontFamily, Obj } from './types';
+import { fontStack } from './types';
 
 /**
  * Immediate-mode canvas renderer. Each frame we walk the z-sorted object list once,
@@ -7,15 +8,15 @@ import type { Camera, Obj } from './types';
  * once per frame. At low zoom text is replaced by grey bars (level of detail), which
  * keeps panning smooth on boards with thousands of objects.
  */
-const FONT = 'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
+const FONT = fontStack('normal');
 const measureCtx = document.createElement('canvas').getContext('2d')!;
 const wrapCache = new Map<string, string[]>();
 
-export function wrapText(text: string, maxWidth: number, fontSize: number, bold = false): string[] {
-  const key = `${fontSize}|${bold ? 1 : 0}|${Math.round(maxWidth)}|${text}`;
+export function wrapText(text: string, maxWidth: number, fontSize: number, bold = false, family?: FontFamily): string[] {
+  const key = `${family ?? ''}|${fontSize}|${bold ? 1 : 0}|${Math.round(maxWidth)}|${text}`;
   const hit = wrapCache.get(key);
   if (hit) return hit;
-  measureCtx.font = `${bold ? '600 ' : ''}${fontSize}px ${FONT}`;
+  measureCtx.font = `${bold ? '600 ' : ''}${fontSize}px ${fontStack(family)}`;
   const lines: string[] = [];
   for (const para of text.split('\n')) {
     const words = para.split(/(\s+)/);
@@ -93,6 +94,8 @@ export interface RenderOpts {
   connectorDraft?: { x1: number; y1: number; x2: number; y2: number } | null;
   marquee?: Box | null;
   showGrid?: boolean;
+  /** In-progress freehand stroke, in world space, not yet committed to the store. */
+  drawDraft?: { points: { x: number; y: number }[]; color: string; strokeWidth: number } | null;
 }
 
 export function drawScene(
@@ -119,6 +122,8 @@ export function drawScene(
     visible++;
     drawObject(ctx, o, cam.zoom, lod && visible > 0, o.id === opts.editingId);
   }
+
+  if (opts.drawDraft) strokePath(ctx, opts.drawDraft.points, opts.drawDraft.color, opts.drawDraft.strokeWidth, cam.zoom);
 
   if (opts.connectorDraft) {
     const d = opts.connectorDraft;
@@ -191,9 +196,38 @@ function drawGrid(ctx: CanvasRenderingContext2D, cam: Camera, width: number, hei
   for (let x = ox; x < width; x += step) for (let y = oy; y < height; y += step) ctx.fillRect(x, y, 1.5, 1.5);
 }
 
+/** A smoothed line through world-space points, quadratic-curved through each pair so a
+ * freehand stroke doesn't look like a jagged polyline. */
+function strokePath(ctx: CanvasRenderingContext2D, pts: { x: number; y: number }[], color: string, strokeWidth: number, zoom: number) {
+  if (pts.length < 2) return;
+  ctx.strokeStyle = color;
+  ctx.lineWidth = strokeWidth / Math.max(zoom, 0.2);
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length - 1; i++) {
+    const mx = (pts[i].x + pts[i + 1].x) / 2, my = (pts[i].y + pts[i + 1].y) / 2;
+    ctx.quadraticCurveTo(pts[i].x, pts[i].y, mx, my);
+  }
+  ctx.lineTo(pts[pts.length - 1].x, pts[pts.length - 1].y);
+  ctx.stroke();
+}
+
+export function drawPoints(o: Obj): { x: number; y: number }[] {
+  const pts: { x: number; y: number }[] = [];
+  const p = o.points ?? [];
+  for (let i = 0; i + 1 < p.length; i += 2) pts.push({ x: o.x + p[i] * o.w, y: o.y + p[i + 1] * o.h });
+  return pts;
+}
+
 export function drawObject(ctx: CanvasRenderingContext2D, o: Obj, zoom: number, lod: boolean, editing: boolean) {
   const fs = fontSizeOf(o);
   switch (o.type) {
+    case 'draw': {
+      strokePath(ctx, drawPoints(o), o.color || '#1E293B', o.strokeWidth ?? 2, zoom);
+      return;
+    }
     case 'frame': {
       ctx.fillStyle = o.color || '#F8FAFC';
       roundRect(ctx, o.x, o.y, o.w, o.h, 10);
@@ -237,7 +271,7 @@ export function drawObject(ctx: CanvasRenderingContext2D, o: Obj, zoom: number, 
     }
     case 'text': {
       if (o.color && o.color !== 'transparent') { ctx.fillStyle = o.color; ctx.fillRect(o.x, o.y, o.w, o.h); }
-      if (!editing) drawLabel(ctx, o.text || 'Text', o.x, o.y, o.w, o.h, fs, zoom, lod, 'left', false, o.text ? '#0F172A' : '#94A3B8', true);
+      if (!editing) drawLabel(ctx, o.text || 'Text', o.x, o.y, o.w, o.h, fs, zoom, lod, o.textAlign || 'left', false, o.text ? '#0F172A' : '#94A3B8', true, o.fontFamily);
       return;
     }
   }
@@ -245,29 +279,31 @@ export function drawObject(ctx: CanvasRenderingContext2D, o: Obj, zoom: number, 
 
 function drawLabel(
   ctx: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, h: number, fs: number,
-  zoom: number, lod: boolean, align: 'left' | 'center', bold: boolean, color: string, noClip = false,
+  zoom: number, lod: boolean, align: 'left' | 'center' | 'right', bold: boolean, color: string, noClip = false,
+  family?: FontFamily,
 ) {
   if (!text || w <= 4) return;
-  const lines = wrapText(text, w, fs, bold);
+  const lines = wrapText(text, w, fs, bold, family);
   const lh = fs * 1.3;
   const maxLines = noClip ? lines.length : Math.max(1, Math.floor(h / lh));
   const shown = lines.slice(0, maxLines);
   const total = shown.length * lh;
   const startY = align === 'center' ? y + Math.max(0, (h - total) / 2) : y;
+  const boxForLine = (lw: number) => (align === 'center' ? x + (w - lw) / 2 : align === 'right' ? x + w - lw : x);
   if (lod || fs * zoom < 4) {
     ctx.fillStyle = 'rgba(15,23,42,0.18)';
     shown.forEach((l, i) => {
       if (!l) return;
       const lw = Math.min(w, l.length * fs * 0.5);
-      ctx.fillRect(align === 'center' ? x + (w - lw) / 2 : x, startY + i * lh + fs * 0.25, lw, fs * 0.55);
+      ctx.fillRect(boxForLine(lw), startY + i * lh + fs * 0.25, lw, fs * 0.55);
     });
     return;
   }
   ctx.fillStyle = color;
-  ctx.font = `${bold ? '600 ' : ''}${fs}px ${FONT}`;
+  ctx.font = `${bold ? '600 ' : ''}${fs}px ${fontStack(family)}`;
   ctx.textBaseline = 'top';
   ctx.textAlign = align;
-  const tx = align === 'center' ? x + w / 2 : x;
+  const tx = align === 'center' ? x + w / 2 : align === 'right' ? x + w : x;
   shown.forEach((l, i) => {
     let s = l;
     if (i === maxLines - 1 && lines.length > maxLines) s = `${l.slice(0, Math.max(0, l.length - 1))}…`;

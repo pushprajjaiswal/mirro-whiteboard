@@ -1,6 +1,7 @@
 import { jsPDF } from 'jspdf';
 import type { Obj } from './types';
-import { boundsOf, connectorPoints, drawScene, fontSizeOf, wrapText } from './render';
+import { fontStack } from './types';
+import { boundsOf, connectorPoints, drawPoints, drawScene, fontSizeOf, wrapText } from './render';
 
 const PAD = 40;
 
@@ -61,16 +62,16 @@ const num = (n: unknown) => (Number.isFinite(n) ? (n as number) : 0);
 export function toSVG(list: Obj[], byId: Map<string, Obj>) {
   const b = contentBounds(list, byId);
   const parts: string[] = [];
-  const text = (o: Obj, x: number, y: number, w: number, h: number, align: 'start' | 'middle', bold = false) => {
+  const text = (o: Obj, x: number, y: number, w: number, h: number, align: 'start' | 'middle' | 'end', bold = false) => {
     if (!o.text) return '';
     const fs = fontSizeOf(o);
-    const lines = wrapText(o.text, w, fs, bold);
+    const lines = wrapText(o.text, w, fs, bold, o.fontFamily);
     const lh = fs * 1.3;
     const max = o.type === 'text' ? lines.length : Math.max(1, Math.floor(h / lh));
     const shown = lines.slice(0, max);
     const y0 = align === 'middle' ? y + Math.max(0, (h - shown.length * lh) / 2) : y;
-    const tx = align === 'middle' ? x + w / 2 : x;
-    return `<text font-family="Inter, system-ui, sans-serif" font-size="${fs}" ${bold ? 'font-weight="600"' : ''} fill="#0F172A" text-anchor="${align}">` +
+    const tx = align === 'middle' ? x + w / 2 : align === 'end' ? x + w : x;
+    return `<text font-family="${esc(fontStack(o.fontFamily))}" font-size="${fs}" ${bold ? 'font-weight="600"' : ''} fill="#0F172A" text-anchor="${align}">` +
       shown.map((l, i) => `<tspan x="${tx}" y="${y0 + i * lh + fs}">${esc(l)}</tspan>`).join('') + '</text>';
   };
   for (const o of list) {
@@ -89,7 +90,14 @@ export function toSVG(list: Obj[], byId: Map<string, Obj>) {
         parts.push(`<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${esc(o.color || '#E3F7E8')}" stroke="#64748B" stroke-width="1.5"/>`);
         parts.push(text(o, x + w * 0.15, y + h * 0.15, w * 0.7, h * 0.7, 'middle')); break;
       case 'text':
-        parts.push(text(o, x, y, w, h, 'start')); break;
+        parts.push(text(o, x, y, w, h, o.textAlign === 'right' ? 'end' : o.textAlign === 'center' ? 'middle' : 'start')); break;
+      case 'draw': {
+        const pts = drawPoints(o);
+        if (pts.length < 2) break;
+        const d = pts.map((p, i) => `${i === 0 ? 'M' : 'L'} ${num(p.x)} ${num(p.y)}`).join(' ');
+        parts.push(`<path d="${d}" fill="none" stroke="${esc(o.color || '#1E293B')}" stroke-width="${num(o.strokeWidth) || 2}" stroke-linecap="round" stroke-linejoin="round"/>`);
+        break;
+      }
       case 'connector': {
         const p = connectorPoints(o, byId);
         if (!p) break;
