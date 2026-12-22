@@ -132,7 +132,10 @@ export function layoutDiagram(spec: DiagramSpec, originX: number, originY: numbe
   return edit;
 }
 
-export async function runDiagram(prompt: string, x: number, y: number, progress: Progress): Promise<AiEdit> {
+const rectsOverlap = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }) =>
+  a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+export async function runDiagram(prompt: string, x: number, y: number, progress: Progress, existing: BoardItem[] = []): Promise<AiEdit> {
   await progress(15, 'Designing the diagram');
   const { value } = await withModel<DiagramSpec>(progress, () => llmJson<DiagramSpec>(
     'You turn a request into a clear box-and-arrow diagram for a whiteboard. Use 4-14 nodes. Labels are short (max ~5 words; ' +
@@ -153,7 +156,16 @@ export async function runDiagram(prompt: string, x: number, y: number, progress:
   ), () => diagramFallback(prompt));
   if (!value.nodes.length) throw new Error('The model returned an empty diagram');
   await progress(80, 'Placing shapes and connectors');
-  return layoutDiagram(value, x, y);
+  const boxes = existing.filter((o) => o.type !== 'connector');
+  let edit = layoutDiagram(value, x, y);
+  const frame = edit.create.find((c) => c.type === 'frame') as { x: number; y: number; w: number; h: number } | undefined;
+  if (frame && boxes.some((o) => rectsOverlap(frame, o))) {
+    // The requested spot (usually "wherever the user was looking") overlaps existing
+    // content: place it clear of everything instead, the same way runSummary does.
+    const clearX = Math.max(...boxes.map((o) => o.x + o.w)) + 120 + frame.w / 2;
+    edit = layoutDiagram(value, clearX, y);
+  }
+  return edit;
 }
 
 // ---------------- (c) board summary ----------------
@@ -225,12 +237,12 @@ export async function runCritique(items: BoardItem[], progress: Progress): Promi
   ), () => critiqueFallback(shapes, edges));
   const valid = new Set(shapes.map((s) => s.id));
   await progress(85, 'Posting review comments');
-  return {
-    label: `Left ${value.comments.length} design review comments`,
-    create: [], update: [],
-    comments: [
-      ...value.comments.map((c) => ({ object_id: c.object_id && valid.has(c.object_id) ? c.object_id : null, body: c.body })),
-      ...(value.overall ? [{ object_id: null, body: `Overall: ${value.overall}` }] : []),
-    ],
-  };
+  // Build the final comment list first, then count *that* -- the label used to count
+  // only value.comments and miss the extra "Overall: ..." comment appended below, so it
+  // under-reported by one whenever the model returned a non-empty overall summary.
+  const comments = [
+    ...value.comments.map((c) => ({ object_id: c.object_id && valid.has(c.object_id) ? c.object_id : null, body: c.body })),
+    ...(value.overall ? [{ object_id: null, body: `Overall: ${value.overall}` }] : []),
+  ];
+  return { label: `Left ${comments.length} design review comments`, create: [], update: [], comments };
 }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, canEdit, canComment, type Role } from '../api';
 import type { BoardStore } from './store';
+import type { AiRun } from './types';
 import type { ViewState } from './view';
 
 interface Job { id: string; kind: string; status: 'queued' | 'running' | 'done' | 'failed'; progress: number; message: string; error?: string }
@@ -38,6 +39,18 @@ export function AIPanel({ boardId, store, view, selected, role, aiConfigured }: 
   };
 
   const center = view.center();
+
+  // Comments live in Postgres, not the CRDT, so a comments-only run (Critique) can't be
+  // undone as a plain client-side Yjs transaction -- it needs the server to delete/
+  // recreate the comments, then flip `undone` on the synced aiRuns entry itself.
+  const undoRun = (r: AiRun) => {
+    if (!r.commentsOnly) return store.undoAiRun(r.id);
+    api(`/boards/${boardId}/ai/runs/${r.id}/undo`, { method: 'POST' }).catch((e) => setErr((e as Error).message));
+  };
+  const redoRun = (r: AiRun) => {
+    if (!r.commentsOnly) return store.redoAiRun(r.id);
+    api(`/boards/${boardId}/ai/runs/${r.id}/redo`, { method: 'POST' }).catch((e) => setErr((e as Error).message));
+  };
 
   return (
     <div className="panel-body ai-panel">
@@ -97,9 +110,9 @@ export function AIPanel({ boardId, store, view, selected, role, aiConfigured }: 
               <div className="small"><strong>{r.label}</strong></div>
               <div className="small muted">{r.byName} · {new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}{r.undone ? ' · undone' : ''}</div>
             </div>
-            {editor && !r.commentsOnly && (r.undone
-              ? <button className="btn small" onClick={() => store.redoAiRun(r.id)}>Redo</button>
-              : <button className="btn small" onClick={() => store.undoAiRun(r.id)}>Undo</button>)}
+            {editor && (r.undone
+              ? <button className="btn small" onClick={() => redoRun(r)}>Redo</button>
+              : <button className="btn small" onClick={() => undoRun(r)}>Undo</button>)}
           </div>
         ))}
       </section>

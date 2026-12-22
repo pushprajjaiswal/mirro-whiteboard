@@ -27,6 +27,16 @@ export async function botUserId() {
 export async function applyAiEdit(boardId: string, job: { id: string; kind: string; user_id: string }, edit: AiEdit) {
   const room = await getRoom(boardId);
   const by = await one<{ name: string }>('SELECT name FROM users WHERE id = $1', [job.user_id]);
+  // Post comments first so their ids can be recorded on the aiRuns entry below --
+  // without them, a later "undo" has no way to find which comments this run created.
+  const commentIds: string[] = [];
+  if (edit.comments?.length) {
+    const bot = await botUserId();
+    for (const c of edit.comments) {
+      const posted = await addComment({ boardId, authorId: bot, authorName: 'Mirro AI', body: c.body, objectId: c.object_id });
+      commentIds.push(posted.id);
+    }
+  }
   if (edit.create.length || edit.update.length) {
     await room.transact((doc) => {
       const objects = objectsMap(doc);
@@ -43,18 +53,14 @@ export async function applyAiEdit(boardId: string, job: { id: string; kind: stri
       aiRunsMap(doc).set(job.id, {
         id: job.id, kind: job.kind, label: edit.label, by: job.user_id, byName: by?.name ?? 'someone', at: Date.now(),
         created: edit.create, before, after, undone: false,
+        comments: edit.comments ?? [], commentIds,
       });
     }, { ai: job.id });
   } else {
     await room.transact((doc) => aiRunsMap(doc).set(job.id, {
       id: job.id, kind: job.kind, label: edit.label, by: job.user_id, byName: by?.name ?? 'someone', at: Date.now(),
       created: [], before: {}, after: {}, undone: false, commentsOnly: true,
+      comments: edit.comments ?? [], commentIds,
     }), { ai: job.id });
-  }
-  if (edit.comments?.length) {
-    const bot = await botUserId();
-    for (const c of edit.comments) {
-      await addComment({ boardId, authorId: bot, authorName: 'Mirro AI', body: c.body, objectId: c.object_id });
-    }
   }
 }
