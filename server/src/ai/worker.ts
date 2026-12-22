@@ -84,6 +84,6 @@ export function startWorker(concurrency = Number(process.env.AI_CONCURRENCY ?? 3
     }
   };
   const poll = setInterval(tick, 500);
-  console.log(`[ai] worker started (concurrency ${concurrency}, ${config.aiEnabled ? `model ${config.anthropicModel}` : 'heuristic mode: no API key'})`);
+  console.log(`[ai] worker started (concurrency ${concurrency}, ${config.aiEnabled ? `model ${config.aiModel}` : 'heuristic mode: no API key'})`);
   return () => { stopped = true; clearInterval(poll); clearInterval(reaper); };
 }

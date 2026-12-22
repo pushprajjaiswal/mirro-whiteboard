@@ -26,7 +26,7 @@ export function createApp() {
   app.use(express.json({ limit: '5mb' }));
 
   app.get('/api/health', (_req, res) => res.json({
-    ok: true, instance: config.instanceId, rooms: loadedRoomCount(), redis: redisEnabled(), ai: config.aiEnabled ? config.anthropicModel : 'heuristic',
+    ok: true, instance: config.instanceId, rooms: loadedRoomCount(), redis: redisEnabled(), ai: config.aiEnabled ? config.aiModel : 'heuristic',
   }));
   app.get('/api/config', (_req, res) => res.json({ evalHooks: config.evalHooks, ai: config.aiEnabled, demo: config.seedDemo }));
 

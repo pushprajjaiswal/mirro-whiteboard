@@ -14,8 +14,9 @@ export const config = {
   internalSecret: env.INTERNAL_SECRET ?? 'dev-internal-secret',
   // Where the worker sends finished AI edits. Empty = worker runs in-process (MODE=all).
   internalApiUrl: env.INTERNAL_API_URL || undefined,
-  anthropicModel: env.AI_MODEL ?? 'claude-opus-5-5',
-  aiEnabled: Boolean(env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN),
+  geminiApiKey: env.GEMINI_API_KEY || undefined,
+  aiModel: env.AI_MODEL ?? 'gemini-3.5-flash-lite',
+  aiEnabled: Boolean(env.GEMINI_API_KEY),
   // Compaction: fold incremental updates into a snapshot once this many rows pile up.
   compactEvery: Number(env.COMPACT_EVERY ?? 200),
   webDist: env.WEB_DIST ?? fileURLToPath(new URL('../../web/dist', import.meta.url)),
