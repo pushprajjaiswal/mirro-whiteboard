@@ -2,7 +2,7 @@
 
 Mirro is an infinite canvas where many people edit at once with no conflicts. Offline edits merge cleanly when you reconnect. An AI facilitator clusters sticky notes, turns text into diagrams, summarises the board and reviews system designs. Every AI result lands as a normal, undoable CRDT edit.
 
-- **Live app:** `<add your deployed URL>`
+- **Live app:** https://mirro-94j3.onrender.com
 - **Architecture, data model and trade-offs:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Test logins
