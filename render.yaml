@@ -1,0 +1,34 @@
+# Render blueprint: API/sync web service, separate AI worker, Postgres, Redis.
+services:
+  - type: web
+    name: mirro-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - { key: MODE, value: api }
+      - { key: EVAL_HOOKS, value: "1" }
+      - { key: SEED_DEMO, value: "1" }
+      - { key: DATABASE_URL, fromDatabase: { name: mirro-db, property: connectionString } }
+      - { key: REDIS_URL, fromService: { type: keyvalue, name: mirro-redis, property: connectionString } }
+      - { key: JWT_SECRET, generateValue: true }
+      - { key: INTERNAL_SECRET, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }
+  - type: worker
+    name: mirro-ai-worker
+    runtime: docker
+    plan: starter
+    envVars:
+      - { key: MODE, value: worker }
+      - { key: DATABASE_URL, fromDatabase: { name: mirro-db, property: connectionString } }
+      - { key: INTERNAL_API_URL, sync: false }   # https://<your mirro-api URL>
+      - { key: INTERNAL_SECRET, sync: false }    # same value as on mirro-api
+      - { key: JWT_SECRET, sync: false }
+      - { key: ANTHROPIC_API_KEY, sync: false }
+  - type: keyvalue
+    name: mirro-redis
+    plan: free
+    ipAllowList: []
+databases:
+  - name: mirro-db
+    plan: basic-256mb

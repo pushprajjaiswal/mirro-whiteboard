@@ -1,0 +1,20 @@
+{
+  "name": "mirro",
+  "private": true,
+  "version": "1.0.0",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "npm run dev -w server & npm run dev -w web",
+    "build": "npm run build -w web",
+    "start": "npm start -w server",
+    "test": "npm test -w server",
+    "e2e": "npm run e2e -w server",
+    "typecheck": "npm run typecheck -w server && npx -w web tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
