@@ -93,14 +93,18 @@ The e2e suite (Playwright) covers:
 
 ## Deployment
 
-The repo includes a `Dockerfile` and a Render blueprint (`render.yaml`). The blueprint defines four services:
+The repo includes a `Dockerfile` and a Render blueprint (`render.yaml`) for the free deployment this project actually uses: one Render free web service running `MODE=all` (API, realtime sync and the AI worker all in one process), with Postgres hosted separately on [Neon](https://neon.tech)'s free tier.
 
-- web/API and sync, `MODE=api`
-- a separate AI worker, `MODE=worker`
-- Postgres
-- Redis
+Why Postgres isn't on Render too: Render's free Postgres instances expire after a limited window, which would take a graded submission's link down. Neon's free tier doesn't expire (it only scales compute to zero when idle, waking in well under a second on the next request), and `db.ts` already detects `neon.tech` in `DATABASE_URL` and enables the TLS settings it needs.
 
-Required environment variables are listed in `.env.example`. For the smallest deployment, use a single service with `MODE=all` and no Redis.
+To deploy:
+
+1. Create a free Postgres project at [neon.tech](https://neon.tech) and copy its connection string.
+2. In the Render dashboard: **New → Blueprint**, connect this repo. Render reads `render.yaml`.
+3. When prompted, set `DATABASE_URL` to the Neon connection string, and `ANTHROPIC_API_KEY` if you want live AI instead of the heuristic fallback. `JWT_SECRET` and `INTERNAL_SECRET` are generated for you.
+4. Once deployed, check `GET /api/health` returns `{"ok":true,...}`.
+
+Redis and a separate AI worker service are optional and only needed to run multiple realtime instances behind one board (for horizontal scale-out) -- see `docker-compose.yml` for that setup, exercised by `e2e/scale.spec.ts`.
 
 ## AI usage log
 
