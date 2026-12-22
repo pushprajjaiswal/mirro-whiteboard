@@ -91,8 +91,8 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
     const unsub = store.subscribe(requestDraw);
     const onAw = () => requestDraw();
     store.provider.awareness.on('change', onAw);
-    view.setListener(() => { requestDraw(); force((n) => n + 1); });
-    return () => { unsub(); store.provider.awareness.off('change', onAw); view.setListener(null); };
+    const unsubView = view.subscribe(() => { requestDraw(); force((n) => n + 1); });
+    return () => { unsub(); store.provider.awareness.off('change', onAw); unsubView(); };
   }, [store, view, requestDraw]);
 
   useEffect(() => { requestDraw(); store.setSelection(Array.from(selected)); }, [selected, store, requestDraw]);

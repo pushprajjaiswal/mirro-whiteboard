@@ -73,8 +73,9 @@ export function BoardPage() {
     const kick = () => { if (pending) return; pending = true; requestAnimationFrame(() => { pending = false; force((n) => n + 1); }); };
     const unsub = store.subscribe(kick);
     store.provider.awareness.on('change', kick);
-    return () => { unsub(); store.provider.awareness.off('change', kick); };
-  }, [store]);
+    const unsubView = view.subscribe(kick);
+    return () => { unsub(); store.provider.awareness.off('change', kick); unsubView(); };
+  }, [store, view]);
 
   // Fit to content once the first sync lands; honour ?object= deep links from notifications.
   const [fitted, setFitted] = useState(false);
@@ -161,6 +162,7 @@ export function BoardPage() {
           </div>
           <NotificationBell onOpen={(n) => { if (n.board_id === boardId && n.object_id) { jumpTo(n.object_id); setFocusComment(n.object_id); setTab('comments'); } else if (n.board_id) nav(`/b/${n.board_id}${n.object_id ? `?object=${n.object_id}` : ''}`); }} />
           <button className="btn primary small" onClick={() => setTab(tab === 'share' ? null : 'share')}>Share</button>
+          <button className="btn small" onClick={() => { auth.clear(); nav('/login'); }}>Log out</button>
         </div>
       </header>
 
@@ -218,7 +220,11 @@ export function BoardPage() {
         </div>
 
         {editable && !preview && selObjs.length > 0 && (
-          <SelectionBar objs={selObjs} store={store} onDelete={() => { store.remove(selected); setSelected(new Set()); }}
+          // Centered on the whole canvas by default (see .selection-bar); when a 360px side
+          // panel is open that re-centers it on just the visible part, so at narrow widths its
+          // rightmost buttons (Delete) don't end up hidden underneath the panel.
+          <SelectionBar objs={selObjs} store={store} shiftForPanel={!!tab}
+            onDelete={() => { store.remove(selected); setSelected(new Set()); }}
             onComment={selObjs.length === 1 ? () => { setFocusComment(selObjs[0].id); setTab('comments'); } : undefined} />
         )}
 
@@ -247,14 +253,14 @@ export function BoardPage() {
   );
 }
 
-function SelectionBar({ objs, store, onDelete, onComment }: { objs: Obj[]; store: BoardStore; onDelete: () => void; onComment?: () => void }) {
+function SelectionBar({ objs, store, onDelete, onComment, shiftForPanel }: { objs: Obj[]; store: BoardStore; onDelete: () => void; onComment?: () => void; shiftForPanel?: boolean }) {
   const allSticky = objs.every((o) => o.type === 'sticky');
   const colors = allSticky ? STICKY_COLORS : SHAPE_COLORS;
   const shapes = objs.filter((o) => o.type !== 'connector');
   const setColor = (c: string) => store.updateMany(shapes.map((o) => [o.id, { color: c }]));
   const font = (d: number) => store.updateMany(shapes.map((o) => [o.id, { fontSize: Math.max(8, Math.min(96, (o.fontSize ?? (o.type === 'text' ? 18 : 14)) + d)) }]));
   return (
-    <div className="selection-bar">
+    <div className="selection-bar" style={shiftForPanel ? { transform: 'translateX(calc(-50% - 180px))' } : undefined}>
       <span className="small muted">{objs.length} selected</span>
       {shapes.length > 0 && colors.map((c) => <button key={c} className="swatch" style={{ background: c }} onClick={() => setColor(c)} title={c} />)}
       {shapes.length > 0 && <><button className="tool sm" onClick={() => font(-2)} title="Smaller text">A−</button><button className="tool sm" onClick={() => font(2)} title="Larger text">A+</button></>}

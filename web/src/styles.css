@@ -30,7 +30,7 @@ h4 { font-size: 13px; margin: 14px 0 6px; }
 .note { background: var(--brand-soft); border: 1px solid #C7D2FE; border-radius: 8px; padding: 8px 10px; margin: 8px 0; }
 .link { background: none; border: none; color: var(--brand); padding: 0; }
 
-.btn { border: 1px solid var(--border); background: #fff; border-radius: 8px; padding: 8px 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; justify-content: center; white-space: nowrap; }
+.btn { border: 1px solid var(--border); background: #fff; color: var(--text); border-radius: 8px; padding: 8px 14px; font-weight: 500; display: inline-flex; align-items: center; gap: 6px; justify-content: center; white-space: nowrap; }
 .btn:hover:not(:disabled) { background: #F8FAFC; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; }
 .btn.primary:hover:not(:disabled) { background: #4338CA; }
@@ -146,7 +146,7 @@ h4 { font-size: 13px; margin: 14px 0 6px; }
 .composer .preview { align-self: stretch; }
 .mention-menu { position: absolute; top: 100%; left: 0; right: 0; background: #fff; border: 1px solid var(--border); border-radius: 8px; box-shadow: var(--shadow); z-index: 4; display: flex; flex-direction: column; padding: 4px; }
 .mention-menu button { border: none; background: none; text-align: left; padding: 6px 8px; border-radius: 6px; }
-.mention-menu button:hover { background: #F1F5F9; }
+.mention-menu button:hover, .mention-menu button.active { background: #F1F5F9; }
 
 .job { border: 1px solid var(--border); border-radius: 8px; padding: 8px; margin: 6px 0; }
 .job.failed { border-color: #FECACA; background: #FEF2F2; }

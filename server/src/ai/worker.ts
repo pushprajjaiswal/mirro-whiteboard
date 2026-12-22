@@ -39,7 +39,7 @@ export async function runJob(job: Job) {
     let edit: AiEdit;
     switch (job.kind) {
       case 'cluster': edit = await runCluster(pick(job.input.objectIds).filter((o) => o.type === 'sticky'), progress); break;
-      case 'diagram': edit = await runDiagram(String(job.input.prompt), Number(job.input.x) || 0, Number(job.input.y) || 0, progress); break;
+      case 'diagram': edit = await runDiagram(String(job.input.prompt), Number(job.input.x) || 0, Number(job.input.y) || 0, progress, all); break;
       case 'summary': edit = await runSummary(all, progress); break;
       case 'critique': edit = await runCritique(pick(job.input.objectIds).concat(all.filter((o) => o.type === 'connector')), progress); break;
       default: throw new Error(`unknown job kind ${job.kind}`);

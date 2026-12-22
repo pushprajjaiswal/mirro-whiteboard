@@ -19,6 +19,9 @@ export interface AiRun {
   id: string; kind: string; label: string; by: string; byName: string; at: number;
   created: Obj[]; before: Record<string, Record<string, unknown>>; after: Record<string, Record<string, unknown>>;
   undone: boolean; commentsOnly?: boolean;
+  // Comments live in Postgres, not the CRDT, so undo/redo for a commentsOnly run goes
+  // through a REST call (see AIPanel.tsx) instead of a client-side Yjs transaction.
+  comments?: { object_id: string | null; body: string }[]; commentIds?: string[];
 }
 
 export const DEFAULT_COLORS: Record<ObjType, string> = {

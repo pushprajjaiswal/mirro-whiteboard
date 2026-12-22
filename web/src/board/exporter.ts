@@ -52,6 +52,10 @@ export function exportPDF(list: Obj[], byId: Map<string, Obj>, name: string) {
 }
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+// Coordinates/sizes end up in SVG attributes too; a field written directly into the
+// Yjs doc (bypassing the REST validation) isn't guaranteed to still be a number, so
+// force one here rather than trust the type system at the export boundary.
+const num = (n: unknown) => (Number.isFinite(n) ? (n as number) : 0);
 
 /** True vector export: every object becomes SVG elements (text stays selectable). */
 export function toSVG(list: Obj[], byId: Map<string, Obj>) {
@@ -70,27 +74,28 @@ export function toSVG(list: Obj[], byId: Map<string, Obj>) {
       shown.map((l, i) => `<tspan x="${tx}" y="${y0 + i * lh + fs}">${esc(l)}</tspan>`).join('') + '</text>';
   };
   for (const o of list) {
+    const x = num(o.x), y = num(o.y), w = num(o.w), h = num(o.h);
     switch (o.type) {
       case 'frame':
-        parts.push(`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="10" fill="${o.color || '#F8FAFC'}" stroke="#CBD5E1" stroke-width="1.5"/>`);
-        parts.push(text(o, o.x + 14, o.y + 12, o.w - 28, 40, 'start', true)); break;
+        parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="10" fill="${esc(o.color || '#F8FAFC')}" stroke="#CBD5E1" stroke-width="1.5"/>`);
+        parts.push(text(o, x + 14, y + 12, w - 28, 40, 'start', true)); break;
       case 'sticky':
-        parts.push(`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" fill="${o.color || '#FFE58A'}"/>`);
-        parts.push(text(o, o.x + 12, o.y + 12, o.w - 24, o.h - 24, 'start')); break;
+        parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${esc(o.color || '#FFE58A')}"/>`);
+        parts.push(text(o, x + 12, y + 12, w - 24, h - 24, 'start')); break;
       case 'rect':
-        parts.push(`<rect x="${o.x}" y="${o.y}" width="${o.w}" height="${o.h}" rx="8" fill="${o.color || '#DCEBFF'}" stroke="#64748B" stroke-width="1.5"/>`);
-        parts.push(text(o, o.x + 10, o.y + 8, o.w - 20, o.h - 16, 'middle')); break;
+        parts.push(`<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="8" fill="${esc(o.color || '#DCEBFF')}" stroke="#64748B" stroke-width="1.5"/>`);
+        parts.push(text(o, x + 10, y + 8, w - 20, h - 16, 'middle')); break;
       case 'ellipse':
-        parts.push(`<ellipse cx="${o.x + o.w / 2}" cy="${o.y + o.h / 2}" rx="${o.w / 2}" ry="${o.h / 2}" fill="${o.color || '#E3F7E8'}" stroke="#64748B" stroke-width="1.5"/>`);
-        parts.push(text(o, o.x + o.w * 0.15, o.y + o.h * 0.15, o.w * 0.7, o.h * 0.7, 'middle')); break;
+        parts.push(`<ellipse cx="${x + w / 2}" cy="${y + h / 2}" rx="${w / 2}" ry="${h / 2}" fill="${esc(o.color || '#E3F7E8')}" stroke="#64748B" stroke-width="1.5"/>`);
+        parts.push(text(o, x + w * 0.15, y + h * 0.15, w * 0.7, h * 0.7, 'middle')); break;
       case 'text':
-        parts.push(text(o, o.x, o.y, o.w, o.h, 'start')); break;
+        parts.push(text(o, x, y, w, h, 'start')); break;
       case 'connector': {
         const p = connectorPoints(o, byId);
         if (!p) break;
         const color = o.color && o.color !== 'transparent' ? o.color : '#475569';
-        parts.push(`<line x1="${p.x1}" y1="${p.y1}" x2="${p.x2}" y2="${p.y2}" stroke="${color}" stroke-width="1.75" marker-end="url(#arrow)"/>`);
-        if (o.text) parts.push(`<text x="${(p.x1 + p.x2) / 2}" y="${(p.y1 + p.y2) / 2 + 4}" font-family="Inter, system-ui, sans-serif" font-size="12" text-anchor="middle" fill="#334155" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(o.text)}</text>`);
+        parts.push(`<line x1="${num(p.x1)}" y1="${num(p.y1)}" x2="${num(p.x2)}" y2="${num(p.y2)}" stroke="${esc(color)}" stroke-width="1.75" marker-end="url(#arrow)"/>`);
+        if (o.text) parts.push(`<text x="${(num(p.x1) + num(p.x2)) / 2}" y="${(num(p.y1) + num(p.y2)) / 2 + 4}" font-family="Inter, system-ui, sans-serif" font-size="12" text-anchor="middle" fill="#334155" paint-order="stroke" stroke="#fff" stroke-width="4">${esc(o.text)}</text>`);
         break;
       }
     }

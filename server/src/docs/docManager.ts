@@ -192,6 +192,25 @@ export function getRoom(boardId: string): Promise<BoardRoom> {
   return p;
 }
 
+/**
+ * Force a reconnect for one user's live socket(s) on a board, so a role change or
+ * removal takes effect immediately instead of only on the socket's next natural
+ * reconnect. The reconnect re-runs the upgrade handler's auth/role check, which
+ * picks up the new (or revoked) role.
+ *
+ * Only reaches sockets on this instance. Under REDIS_URL scale-out, a removed
+ * user connected to a different instance keeps that socket until it next
+ * reconnects on its own; closing it from every instance would need a small
+ * "kick" message on the Redis bus, not implemented here.
+ */
+export function dropUserConnections(boardId: string, userId: string) {
+  const p = rooms.get(boardId);
+  if (!p) return;
+  void p.then((room) => {
+    for (const c of room.conns) if (c.userId === userId) c.ws.close(4001, 'board access changed');
+  }).catch(() => {});
+}
+
 export async function unloadRoom(boardId: string) {
   const p = rooms.get(boardId);
   if (!p) return;

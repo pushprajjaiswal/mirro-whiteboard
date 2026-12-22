@@ -4,7 +4,7 @@ import { one, query } from '../../db.js';
 import { atLeast, boardRole, requireBoardRole } from '../../permissions.js';
 import { getRoom } from '../../docs/docManager.js';
 import { metaMap } from '../../docs/model.js';
-import { HttpError, parse } from '../util.js';
+import { HttpError, noNul, parse } from '../util.js';
 
 export const commentsRouter = Router({ mergeParams: true });
 export const notificationsRouter = Router();
@@ -67,7 +67,7 @@ commentsRouter.get('/', requireBoardRole('viewer'), async (req, res) => {
 
 commentsRouter.post('/', requireBoardRole('commenter'), async (req, res) => {
   const b = parse(z.object({
-    body: z.string().trim().min(1).max(4000),
+    body: z.string().trim().min(1).max(4000).refine(...noNul),
     object_id: z.string().max(64).nullish(),
     parent_id: z.string().uuid().nullish(),
   }), req.body);
@@ -83,7 +83,7 @@ commentsRouter.post('/', requireBoardRole('commenter'), async (req, res) => {
 });
 
 commentsRouter.patch('/:commentId', requireBoardRole('commenter'), async (req, res) => {
-  const b = parse(z.object({ resolved: z.boolean().optional(), body: z.string().trim().min(1).max(4000).optional() }), req.body);
+  const b = parse(z.object({ resolved: z.boolean().optional(), body: z.string().trim().min(1).max(4000).refine(...noNul).optional() }), req.body);
   const c = await one<{ author_id: string }>('SELECT author_id FROM comments WHERE id = $1 AND board_id = $2',
     [req.params.commentId, req.params.boardId]);
   if (!c) throw new HttpError(404, 'comment not found');

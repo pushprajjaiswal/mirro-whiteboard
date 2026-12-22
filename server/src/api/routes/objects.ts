@@ -13,9 +13,19 @@ import { HttpError, parse } from '../util.js';
 export const objectsRouter = Router({ mergeParams: true });
 
 const num = z.coerce.number().finite();
+// Canvas coordinates: generous enough for any real board, but bounded so one bad value
+// can't blow out the viewport's auto-fit bounds and make the whole board render as a
+// speck at 5% zoom (`.finite()` alone allows e.g. 1e308, which still does that).
+const coord = num.min(-1_000_000).max(1_000_000);
 const fields = {
-  x: num, y: num, w: num.min(1).max(100000), h: num.min(1).max(100000),
-  text: z.string().max(10000), color: z.string().max(40), z: num,
+  x: coord, y: coord, w: num.min(1).max(100000), h: num.min(1).max(100000),
+  text: z.string().max(10000),
+  // Hex code or a short CSS colour keyword -- rejects anything that could break out of
+  // an SVG/HTML attribute (the app itself only ever sends hex, so this is non-breaking).
+  color: z.string().max(40).regex(/^(#[0-9a-fA-F]{3,8}|[a-zA-Z]{1,20})$/, 'must be a hex colour or a colour keyword'),
+  // z is also used as a Unix-seconds-ish timestamp for ordering (see ai/tasks.ts), hence
+  // the much higher ceiling than x/y -- this still rejects anything absurd like 1e308.
+  z: num.min(-1_000_000).max(1e13),
   from: z.string().max(64).nullable(), to: z.string().max(64).nullable(), fontSize: num.min(4).max(400),
 };
 const createSchema = z.object({ type: z.enum(OBJECT_TYPES), ...fields }).partial().required({ type: true }).passthrough();

@@ -2,8 +2,9 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { one, query } from '../../db.js';
-import { HttpError, parse, roleOf } from '../util.js';
+import { HttpError, noNul, parse, roleOf } from '../util.js';
 import { maxRole, requireBoardRole, type Role } from '../../permissions.js';
+import { dropUserConnections } from '../../docs/docManager.js';
 
 export const boardsRouter = Router();
 export const shareRouter = Router();
@@ -30,7 +31,7 @@ boardsRouter.get('/:boardId', requireBoardRole('viewer'), async (req, res) => {
 });
 
 boardsRouter.patch('/:boardId', requireBoardRole('editor'), async (req, res) => {
-  const b = parse(z.object({ title: z.string().min(1).max(120) }), req.body);
+  const b = parse(z.object({ title: z.string().min(1).max(120).refine(...noNul) }), req.body);
   await query('UPDATE boards SET title = $1, updated_at = now() WHERE id = $2', [b.title, req.params.boardId]);
   res.json({ ok: true });
 });
@@ -74,12 +75,17 @@ boardsRouter.patch('/:boardId/members/:userId', requireBoardRole('owner'), async
   }
   await query(`INSERT INTO board_members VALUES ($1, $2, $3)
                ON CONFLICT (board_id, user_id) DO UPDATE SET role = EXCLUDED.role`, [req.params.boardId, req.params.userId, b.role]);
+  // Force their live socket to reconnect so the new role (or a workspace-level grant
+  // that now outranks it) takes effect immediately instead of on its next natural reconnect.
+  dropUserConnections(String(req.params.boardId), String(req.params.userId));
   res.json({ ok: true });
 });
 
 boardsRouter.delete('/:boardId/members/:userId', requireBoardRole('owner'), async (req, res) => {
   await query('DELETE FROM board_members WHERE board_id = $1 AND user_id = $2 AND role <> $3',
     [req.params.boardId, req.params.userId, 'owner']);
+  // If they have no workspace-level grant either, the reconnect's role check 401s them out.
+  dropUserConnections(String(req.params.boardId), String(req.params.userId));
   res.json({ ok: true });
 });
 

@@ -4,11 +4,14 @@ export type Role = 'owner' | 'editor' | 'commenter' | 'viewer';
 const TOKEN_KEY = 'mirro.token';
 const USER_KEY = 'mirro.user';
 
+// sessionStorage, not localStorage: each tab keeps its own identity. localStorage is
+// shared by every tab of the same origin, so opening a second role's link in a new tab
+// silently swapped the first tab's login too -- sessionStorage is per-tab by spec.
 export const auth = {
-  get token() { return localStorage.getItem(TOKEN_KEY); },
-  get user(): User | null { try { return JSON.parse(localStorage.getItem(USER_KEY) ?? 'null'); } catch { return null; } },
-  set(token: string, user: User) { localStorage.setItem(TOKEN_KEY, token); localStorage.setItem(USER_KEY, JSON.stringify(user)); },
-  clear() { localStorage.removeItem(TOKEN_KEY); localStorage.removeItem(USER_KEY); },
+  get token() { return sessionStorage.getItem(TOKEN_KEY); },
+  get user(): User | null { try { return JSON.parse(sessionStorage.getItem(USER_KEY) ?? 'null'); } catch { return null; } },
+  set(token: string, user: User) { sessionStorage.setItem(TOKEN_KEY, token); sessionStorage.setItem(USER_KEY, JSON.stringify(user)); },
+  clear() { sessionStorage.removeItem(TOKEN_KEY); sessionStorage.removeItem(USER_KEY); },
 };
 
 export class ApiError extends Error { constructor(public status: number, message: string) { super(message); } }

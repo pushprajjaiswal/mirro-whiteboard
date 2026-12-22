@@ -3,8 +3,11 @@ import { z } from 'zod';
 import { one, query } from '../../db.js';
 import { boardRole, requireBoardRole } from '../../permissions.js';
 import { config } from '../../config.js';
-import { applyAiEdit } from '../../ai/apply.js';
-import { HttpError, parse } from '../util.js';
+import { applyAiEdit, botUserId } from '../../ai/apply.js';
+import { getRoom } from '../../docs/docManager.js';
+import { aiRunsMap } from '../../docs/model.js';
+import { addComment, refreshCommentCounts } from './comments.js';
+import { HttpError, parse, uuidRe } from '../util.js';
 
 export const aiRouter = Router({ mergeParams: true });
 export const aiJobsRouter = Router();
@@ -17,6 +20,50 @@ const inputs = {
   critique: z.object({ objectIds: z.array(z.string()).max(1000).optional() }),
 };
 type Kind = keyof typeof inputs;
+
+interface StoredAiRun {
+  commentsOnly?: boolean; undone: boolean;
+  comments?: { object_id: string | null; body: string }[]; commentIds?: string[];
+  [key: string]: unknown;
+}
+
+/**
+ * Comments live in Postgres, not the CRDT (see ARCHITECTURE.md), so a comment-only AI
+ * run (Critique) can't be undone as a pure client-side Yjs transaction like object
+ * edits are. These two routes delete/recreate the run's comments server-side, then
+ * flip `undone` on the same aiRuns entry so every client's AI panel updates in sync,
+ * exactly as if it were an ordinary CRDT-driven undo.
+ */
+aiRouter.post('/runs/:jobId/undo', requireBoardRole('editor'), async (req, res) => {
+  const boardId = String(req.params.boardId);
+  const jobId = String(req.params.jobId);
+  const room = await getRoom(boardId);
+  const run = aiRunsMap(room.doc).get(jobId) as StoredAiRun | undefined;
+  if (!run || !run.commentsOnly) throw new HttpError(404, 'nothing to undo for this run');
+  if (run.undone) throw new HttpError(400, 'already undone');
+  const ids = run.commentIds ?? [];
+  if (ids.length) await query('DELETE FROM comments WHERE id = ANY($1) AND board_id = $2', [ids, boardId]);
+  await refreshCommentCounts(boardId);
+  await room.transact((doc) => aiRunsMap(doc).set(jobId, { ...run, undone: true, commentIds: [] }), 'server');
+  res.json({ ok: true });
+});
+
+aiRouter.post('/runs/:jobId/redo', requireBoardRole('editor'), async (req, res) => {
+  const boardId = String(req.params.boardId);
+  const jobId = String(req.params.jobId);
+  const room = await getRoom(boardId);
+  const run = aiRunsMap(room.doc).get(jobId) as StoredAiRun | undefined;
+  if (!run || !run.commentsOnly) throw new HttpError(404, 'nothing to redo for this run');
+  if (!run.undone) throw new HttpError(400, 'not undone');
+  const bot = await botUserId();
+  const ids: string[] = [];
+  for (const c of run.comments ?? []) {
+    const posted = await addComment({ boardId, authorId: bot, authorName: 'Mirro AI', body: c.body, objectId: c.object_id });
+    ids.push(posted.id);
+  }
+  await room.transact((doc) => aiRunsMap(doc).set(jobId, { ...run, undone: false, commentIds: ids }), 'server');
+  res.json({ ok: true });
+});
 
 aiRouter.post('/:kind', requireBoardRole('commenter'), async (req, res) => {
   const kind = String(req.params.kind) as Kind;
@@ -40,6 +87,7 @@ aiRouter.get('/', requireBoardRole('viewer'), async (req, res) => {
 });
 
 aiJobsRouter.get('/:jobId', async (req, res) => {
+  if (!uuidRe.test(String(req.params.jobId))) throw new HttpError(404, 'job not found');
   const job = await one(`SELECT id, board_id, kind, status, progress, message, error, result, created_at, updated_at
                            FROM ai_jobs WHERE id = $1`, [req.params.jobId]);
   if (!job || !(await boardRole(req.user!.id, job.board_id))) throw new HttpError(404, 'job not found');
