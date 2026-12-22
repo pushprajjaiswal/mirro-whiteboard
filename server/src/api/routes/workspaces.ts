@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { one, query } from '../../db.js';
-import { HttpError, parse, uuidRe } from '../util.js';
+import { HttpError, noNul, parse, uuidRe } from '../util.js';
 import { atLeast, type Role } from '../../permissions.js';
 
 export const workspacesRouter = Router();
@@ -20,7 +20,7 @@ workspacesRouter.get('/', async (req, res) => {
 });
 
 workspacesRouter.post('/', async (req, res) => {
-  const b = parse(z.object({ name: z.string().min(1).max(80) }), req.body);
+  const b = parse(z.object({ name: z.string().min(1).max(80).refine(...noNul) }), req.body);
   const w = await one('INSERT INTO workspaces (name, owner_id) VALUES ($1, $2) RETURNING id, name', [b.name, req.user!.id]);
   await query('INSERT INTO workspace_members VALUES ($1, $2, $3)', [w.id, req.user!.id, 'owner']);
   res.status(201).json({ workspace: { ...w, role: 'owner' } });
@@ -58,7 +58,7 @@ workspacesRouter.post('/:wsId/boards', async (req, res) => {
   const role = await wsRole(req.user!.id, req.params.wsId);
   if (!role) throw new HttpError(404, 'workspace not found');
   if (!atLeast(role, 'editor')) throw new HttpError(403, 'requires editor role');
-  const b = parse(z.object({ title: z.string().min(1).max(120) }), req.body);
+  const b = parse(z.object({ title: z.string().min(1).max(120).refine(...noNul) }), req.body);
   const board = await one('INSERT INTO boards (workspace_id, title, created_by) VALUES ($1, $2, $3) RETURNING id, title',
     [req.params.wsId, b.title, req.user!.id]);
   await query('INSERT INTO board_members VALUES ($1, $2, $3)', [board.id, req.user!.id, 'owner']);
