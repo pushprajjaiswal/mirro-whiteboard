@@ -71,7 +71,7 @@ To run the full multi-service stack, with two realtime instances behind Redis an
 
 ### AI configuration
 
-Set `ANTHROPIC_API_KEY` (or sign in locally with `ant auth login`). The model defaults to `claude-opus-5-5` and can be changed with `AI_MODEL`. Without a key, every AI feature still works using built-in heuristics: TF-IDF/concept clustering, diagram templates and `A -> B` parsing, extractive summaries, and rule-based critique. The panel says when this is the case.
+Set `GEMINI_API_KEY` (a free key, no card required: https://aistudio.google.com/apikey). The model defaults to `gemini-3.5-flash-lite` and can be changed with `AI_MODEL`. Without a key, every AI feature still works using built-in heuristics: TF-IDF/concept clustering, diagram templates and `A -> B` parsing, extractive summaries, and rule-based critique. The panel says when this is the case.
 
 ## Tests
 
@@ -101,7 +101,7 @@ To deploy:
 
 1. Create a free Postgres project at [neon.tech](https://neon.tech) and copy its connection string.
 2. In the Render dashboard: **New → Blueprint**, connect this repo. Render reads `render.yaml`.
-3. When prompted, set `DATABASE_URL` to the Neon connection string, and `ANTHROPIC_API_KEY` if you want live AI instead of the heuristic fallback. `JWT_SECRET` and `INTERNAL_SECRET` are generated for you.
+3. When prompted, set `DATABASE_URL` to the Neon connection string, and `GEMINI_API_KEY` (free, no card: https://aistudio.google.com/apikey) if you want live AI instead of the heuristic fallback. `JWT_SECRET` and `INTERNAL_SECRET` are generated for you.
 4. Once deployed, check `GET /api/health` returns `{"ok":true,...}`.
 
 Redis and a separate AI worker service are optional and only needed to run multiple realtime instances behind one board (for horizontal scale-out) -- see `docker-compose.yml` for that setup, exercised by `e2e/scale.spec.ts`.
@@ -113,6 +113,6 @@ Redis and a separate AI worker service are optional and only needed to run multi
 | Initial scaffold, server modules, canvas renderer, panels, tests, docs | Claude Code (Claude Opus 5.5) | Generated from my architecture plan, then reviewed and tested end to end with Playwright |
 | Bug found in testing: new note's text editor lost focus | Claude Code | Caught by the e2e suite. Fixed by preventing the default pointerdown focus change on the canvas |
 | Heuristic clustering quality | Claude Code | Added a concept lexicon after seeing poor bag-of-words results on short notes |
-| AI facilitator at runtime | Claude API (`claude-opus-5-5`) | Structured JSON outputs, refusal fallbacks enabled |
+| AI facilitator at runtime | Gemini API (`gemini-3.5-flash-lite`), free tier | Structured JSON output via `generationConfig.responseSchema`; switched to Gemini from an earlier Claude-based version to keep the deployment fully free |
 
 *(Add your own entries as you continue: prompts, what you changed by hand, what you rejected.)*

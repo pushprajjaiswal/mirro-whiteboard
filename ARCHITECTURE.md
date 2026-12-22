@@ -27,7 +27,7 @@ flowchart LR
   API --> PG
 
   WORKER["AI worker (MODE=worker)"] -- "claim jobs: FOR UPDATE SKIP LOCKED" --> PG
-  WORKER -- "Claude API" --> CLAUDE[(claude-opus-5-5)]
+  WORKER -- "Gemini API" --> GEMINI[(gemini-3.5-flash-lite)]
   WORKER -- "POST /api/internal/boards/:id/ai-apply" --> API
 ```
 
@@ -110,7 +110,7 @@ The result is an ordinary forward edit, so it syncs live, merges with offline cl
 ## How the AI edit stays undoable for everyone
 
 1. `POST /api/boards/:id/ai/:kind` inserts an `ai_jobs` row and returns 202. The browser polls `/api/ai/jobs/:id` for `progress` and `message`.
-2. The worker claims the job with `SKIP LOCKED` and reads the board from Postgres. It calls Claude with a JSON schema (structured outputs, with server-side refusal fallbacks), then deterministically lays out the result. For diagrams this is a layered left-to-right layout; for clusters, one frame per theme.
+2. The worker claims the job with `SKIP LOCKED` and reads the board from Postgres. It calls Gemini with a JSON schema (structured output via `generationConfig.responseSchema`), then deterministically lays out the result. For diagrams this is a layered left-to-right layout; for clusters, one frame per theme.
 3. The worker posts the result to the API instance that owns the live doc. The API applies it as **one Yjs transaction**, and in that same transaction writes an `aiRuns[jobId]` entry holding:
    - the full objects it created
    - the previous value of every field it changed, such as notes' old positions
