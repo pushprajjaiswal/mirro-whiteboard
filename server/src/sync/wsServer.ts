@@ -20,8 +20,15 @@ export function attachSyncServer(server: Server) {
 
   server.on('upgrade', async (req: IncomingMessage, socket, head) => {
     const url = new URL(req.url ?? '/', 'http://x');
+    if (!url.pathname.startsWith('/sync')) return; // not ours; let other handlers (e.g. Vite HMR) take it
     const m = url.pathname.match(/^\/sync\/([0-9a-f-]{36})$/i);
-    if (!m) return; // not ours; let other handlers (e.g. Vite HMR) take it
+    if (!m) {
+      // It IS ours (the /sync prefix matched) but the board id is malformed: refuse now
+      // instead of leaving the upgrade hanging until the client's own connect timeout.
+      socket.write('HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n');
+      socket.destroy();
+      return;
+    }
     const boardId = m[1];
     const user = await userFromToken(url.searchParams.get('token'));
     const role = user ? await boardRole(user.id, boardId) : null;
@@ -31,6 +38,11 @@ export function attachSyncServer(server: Server) {
       return;
     }
     wss.handleUpgrade(req, socket, head, (ws) => {
+      // `noServer: true` means `ws` never fires its own 'connection' event unless we
+      // emit it ourselves -- without this, the keep-alive listener below never attaches,
+      // every socket's `alive` entry stays unset, and the first ping tick (30s) treats
+      // every connection as dead and terminates it.
+      wss.emit('connection', ws, req);
       void onConnection(ws, boardId, user.id, !atLeast(role, 'editor'));
     });
   });
