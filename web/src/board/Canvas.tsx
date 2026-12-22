@@ -308,10 +308,11 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
       if (box && d.points.length > 1 && (box.w > 1 || box.h > 1)) {
         const bw = Math.max(box.w, 1), bh = Math.max(box.h, 1);
         const points = d.points.flatMap((p) => [(p.x - box.x) / bw, (p.y - box.y) / bh]);
-        const id = store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: DEFAULT_COLORS.draw, strokeWidth: 2 });
-        setSelected(new Set([id]));
+        store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: DEFAULT_COLORS.draw, strokeWidth: 2 });
       }
-      setTool('select');
+      // Unlike the other shape tools, the pen stays active after a stroke: sketching is
+      // naturally a multi-stroke gesture, so switching back to Select every time would
+      // mean re-picking the pen before every line. Press V (or Escape) to stop drawing.
     }
     if (d.kind === 'connector') {
       const hit = hitTest(store.sorted, store.objects, w.x, w.y, view.cam.zoom, { skipFrames: true });
