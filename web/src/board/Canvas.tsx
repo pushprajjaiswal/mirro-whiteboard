@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BoardStore } from './store';
 import type { ViewState } from './view';
-import { DEFAULT_COLORS, type Obj, type ObjType } from './types';
+import { DEFAULT_COLORS, fontStack, type Obj, type ObjType } from './types';
 import { boundsOf, contains, drawScene, fontSizeOf, handlePositions, hitTest, type Box } from './render';
 
 export type Tool = 'select' | 'hand' | ObjType;
@@ -16,6 +16,9 @@ interface Props {
   canEdit: boolean;
   previewObjects?: Obj[] | null;
   onOpenComments?: (objectId: string) => void;
+  /** Style the *next* freehand stroke is drawn with (see BoardPage's PenStyleBar). */
+  penColor?: string;
+  penWidth?: number;
 }
 
 type Drag =
@@ -24,15 +27,19 @@ type Drag =
   | { kind: 'resize'; id: string; handle: number; orig: Box }
   | { kind: 'marquee'; x0: number; y0: number; x1: number; y1: number; base: Set<string> }
   | { kind: 'create'; type: ObjType; x0: number; y0: number; x1: number; y1: number }
-  | { kind: 'connector'; from: string | null; x0: number; y0: number; x1: number; y1: number };
+  | { kind: 'connector'; from: string | null; x0: number; y0: number; x1: number; y1: number }
+  | { kind: 'drawing'; points: { x: number; y: number }[] };
 
 const DEFAULT_SIZE: Record<ObjType, [number, number]> = {
-  sticky: [160, 120], rect: [180, 100], ellipse: [160, 110], text: [220, 40], frame: [640, 420], connector: [1, 1],
+  sticky: [160, 120], rect: [180, 100], ellipse: [160, 110], text: [220, 40], frame: [640, 420], connector: [1, 1], draw: [1, 1],
 };
+// A stroke keeps at most this many points (world-space samples before the minimum-
+// distance filter below), well under the server's 20,000-number cap on `points`.
+const MAX_STROKE_POINTS = 2000;
 
 let clipboard: Obj[] = [];
 
-export function Canvas({ store, view, tool, setTool, selected, setSelected, canEdit, previewObjects, onOpenComments }: Props) {
+export function Canvas({ store, view, tool, setTool, selected, setSelected, canEdit, previewObjects, onOpenComments, penColor, penWidth }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -40,6 +47,10 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
   const spaceDown = useRef(false);
   const selRef = useRef(selected);
   selRef.current = selected;
+  const penColorRef = useRef(penColor ?? DEFAULT_COLORS.draw);
+  penColorRef.current = penColor ?? DEFAULT_COLORS.draw;
+  const penWidthRef = useRef(penWidth ?? 2);
+  penWidthRef.current = penWidth ?? 2;
   const [editing, setEditing] = useState<string | null>(null);
   const [, force] = useState(0);
   const lastCursorSent = useRef(0);
@@ -73,6 +84,7 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
         commentCounts: previewObjects ? {} : store.commentCounts,
         marquee: d?.kind === 'marquee' ? normBox(d.x0, d.y0, d.x1, d.y1) : d?.kind === 'create' ? normBox(d.x0, d.y0, d.x1, d.y1) : null,
         connectorDraft: d?.kind === 'connector' ? { x1: d.x0, y1: d.y0, x2: d.x1, y2: d.y1 } : null,
+        drawDraft: d?.kind === 'drawing' ? { points: d.points, color: penColorRef.current, strokeWidth: penWidthRef.current } : null,
       });
       // Live cursors, drawn in screen space.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -91,8 +103,8 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
     const unsub = store.subscribe(requestDraw);
     const onAw = () => requestDraw();
     store.provider.awareness.on('change', onAw);
-    view.setListener(() => { requestDraw(); force((n) => n + 1); });
-    return () => { unsub(); store.provider.awareness.off('change', onAw); view.setListener(null); };
+    const unsubView = view.subscribe(() => { requestDraw(); force((n) => n + 1); });
+    return () => { unsub(); store.provider.awareness.off('change', onAw); unsubView(); };
   }, [store, view, requestDraw]);
 
   useEffect(() => { requestDraw(); store.setSelection(Array.from(selected)); }, [selected, store, requestDraw]);
@@ -218,6 +230,10 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
       setEditing(id);
       return;
     }
+    if (tool === 'draw') {
+      dragRef.current = { kind: 'drawing', points: [w] };
+      return;
+    }
     dragRef.current = { kind: 'create', type: tool, x0: w.x, y0: w.y, x1: w.x, y1: w.y };
   };
 
@@ -264,6 +280,14 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
         d.x1 = w.x; d.y1 = w.y;
         requestDraw();
         break;
+      case 'drawing': {
+        const last = d.points[d.points.length - 1];
+        // Sample by distance, not by event, so a slow stroke stays detailed and a fast
+        // one doesn't bloat the point list -- and cap the total regardless.
+        if (d.points.length < MAX_STROKE_POINTS && Math.hypot(w.x - last.x, w.y - last.y) >= 2 / view.cam.zoom) d.points.push(w);
+        requestDraw();
+        break;
+      }
     }
   };
 
@@ -283,6 +307,23 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
       const id = store.create({ type: d.type, x: Math.round(box.x), y: Math.round(box.y), w: Math.round(box.w), h: Math.round(box.h), text: d.type === 'frame' ? 'Frame' : '' });
       setSelected(new Set([id]));
       setTool('select');
+    }
+    if (d.kind === 'drawing') {
+      const box = boundsOf(d.points.map((p) => ({ x: p.x, y: p.y, w: 0, h: 0 })));
+      // A tap with no real movement isn't a stroke -- drop it rather than leave a
+      // same-size-as-cursor dot behind.
+      if (box && d.points.length > 1 && (box.w > 1 || box.h > 1)) {
+        const bw = Math.max(box.w, 1), bh = Math.max(box.h, 1);
+        const points = d.points.flatMap((p) => [(p.x - box.x) / bw, (p.y - box.y) / bh]);
+        const id = store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: penColorRef.current, strokeWidth: penWidthRef.current });
+        // Select it so the toolbar's color/stroke-width controls show up right away --
+        // the tool itself stays on the pen (see below), so this just swaps which stroke
+        // the controls apply to as soon as you draw the next one.
+        setSelected(new Set([id]));
+      }
+      // Unlike the other shape tools, the pen stays active after a stroke: sketching is
+      // naturally a multi-stroke gesture, so switching back to Select every time would
+      // mean re-picking the pen before every line. Press V (or Escape) to stop drawing.
     }
     if (d.kind === 'connector') {
       const hit = hitTest(store.sorted, store.objects, w.x, w.y, view.cam.zoom, { skipFrames: true });
@@ -348,7 +389,7 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
         if (key === '0') { e.preventDefault(); view.fit(store.sorted); }
         return;
       }
-      const tools: Record<string, Tool> = { v: 'select', h: 'hand', s: 'sticky', r: 'rect', o: 'ellipse', t: 'text', c: 'connector', f: 'frame' };
+      const tools: Record<string, Tool> = { v: 'select', h: 'hand', s: 'sticky', r: 'rect', o: 'ellipse', t: 'text', c: 'connector', f: 'frame', p: 'draw' };
       if (tools[key] && (canEdit || key === 'v' || key === 'h')) setTool(tools[key]);
     };
     window.addEventListener('keydown', onKey);
@@ -403,8 +444,9 @@ function TextEditor({ obj, view, onChange, onDone }: { obj: Obj; view: ViewState
     : {
       left: s.x, top: s.y, width: obj.w * z, height: isFrame ? 40 * z : Math.max(obj.h, 30) * z,
       fontSize: fontSizeOf(obj) * z, lineHeight: 1.3, padding: pad * z,
-      textAlign: obj.type === 'rect' || obj.type === 'ellipse' ? 'center' : 'left',
+      textAlign: obj.textAlign ?? (obj.type === 'rect' || obj.type === 'ellipse' ? 'center' : 'left'),
       fontWeight: isFrame ? 600 : 400,
+      fontFamily: obj.type === 'text' ? fontStack(obj.fontFamily) : undefined,
     };
   return (
     <textarea

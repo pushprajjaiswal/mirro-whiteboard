@@ -102,21 +102,26 @@ function CommentItem({ c, reply }: { c: Comment; reply?: boolean }) {
 function Composer({ members, onSubmit, placeholder, compact }: { members: Member[]; onSubmit: (body: string) => Promise<void>; placeholder: string; compact?: boolean }) {
   const [text, setText] = useState('');
   const [query, setQuery] = useState<string | null>(null);
+  const [active, setActive] = useState(0);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const ref = useRef<HTMLTextAreaElement>(null);
 
   const matches = query === null ? [] : members.filter((m) => m.name.toLowerCase().includes(query.toLowerCase()) || m.email.toLowerCase().startsWith(query.toLowerCase())).slice(0, 6);
+  // People's display names often have a space ("Jane Doe"); allow one so the menu
+  // doesn't close the moment a two-word name is half-typed.
+  const QUERY_RE = /@([\w.'-]*(?: [\w.'-]*)?)$/;
 
   const onChange = (v: string) => {
     setText(v);
     const caret = ref.current?.selectionStart ?? v.length;
-    const m = v.slice(0, caret).match(/@([\w.-]*)$/);
+    const m = v.slice(0, caret).match(QUERY_RE);
     setQuery(m ? m[1] : null);
+    setActive(0);
   };
   const pick = (m: Member) => {
     const caret = ref.current?.selectionStart ?? text.length;
-    const before = text.slice(0, caret).replace(/@([\w.-]*)$/, `@[${m.name}](${m.id}) `);
+    const before = text.slice(0, caret).replace(QUERY_RE, `@[${m.name}](${m.id}) `);
     setText(before + text.slice(caret));
     setQuery(null);
     ref.current?.focus();
@@ -133,14 +138,21 @@ function Composer({ members, onSubmit, placeholder, compact }: { members: Member
         ref={ref} value={text} placeholder={placeholder} rows={compact ? 1 : 2}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={(e) => {
-          if (query !== null && matches.length && (e.key === 'Enter' || e.key === 'Tab')) { e.preventDefault(); pick(matches[0]); return; }
+          if (query !== null && matches.length) {
+            if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (i + 1) % matches.length); return; }
+            if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (i - 1 + matches.length) % matches.length); return; }
+            if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(matches[Math.min(active, matches.length - 1)]); return; }
+          }
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void submit(); }
           if (e.key === 'Escape') setQuery(null);
         }}
       />
       {query !== null && matches.length > 0 && (
         <div className="mention-menu">
-          {matches.map((m) => <button key={m.id} onMouseDown={(e) => { e.preventDefault(); pick(m); }}>{m.name} <span className="muted small">{m.role}</span></button>)}
+          {matches.map((m, i) => (
+            <button key={m.id} className={i === active ? 'active' : ''} onMouseEnter={() => setActive(i)}
+              onMouseDown={(e) => { e.preventDefault(); pick(m); }}>{m.name} <span className="muted small">{m.role}</span></button>
+          ))}
         </div>
       )}
       {text.includes('@[') && <div className="small muted preview">{renderBody(text)}</div>}

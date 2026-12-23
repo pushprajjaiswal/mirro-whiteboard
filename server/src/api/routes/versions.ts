@@ -5,7 +5,7 @@ import { requireBoardRole } from '../../permissions.js';
 import { getRoom } from '../../docs/docManager.js';
 import { listObjects, objectsMap, reconcileObjects } from '../../docs/model.js';
 import { loadVersionDoc, saveVersion } from '../../docs/persistence.js';
-import { HttpError, parse } from '../util.js';
+import { digitsRe, HttpError, noNul, parse } from '../util.js';
 
 export const versionsRouter = Router({ mergeParams: true });
 
@@ -18,7 +18,7 @@ versionsRouter.get('/', requireBoardRole('viewer'), async (req, res) => {
 });
 
 versionsRouter.post('/', requireBoardRole('editor'), async (req, res) => {
-  const b = parse(z.object({ label: z.string().min(1).max(120).default('Saved version') }), req.body ?? {});
+  const b = parse(z.object({ label: z.string().min(1).max(120).refine(...noNul).default('Saved version') }), req.body ?? {});
   const room = await getRoom(String(req.params.boardId));
   await room.flush();
   const v = await saveVersion(room.boardId, room.doc, b.label, req.user!.id);
@@ -26,6 +26,7 @@ versionsRouter.post('/', requireBoardRole('editor'), async (req, res) => {
 });
 
 versionsRouter.get('/:versionId/objects', requireBoardRole('viewer'), async (req, res) => {
+  if (!digitsRe.test(String(req.params.versionId))) throw new HttpError(404, 'version not found');
   const doc = await loadVersionDoc(String(req.params.boardId), String(req.params.versionId));
   if (!doc) throw new HttpError(404, 'version not found');
   res.json({ objects: listObjects(doc) });
@@ -40,6 +41,7 @@ versionsRouter.get('/:versionId/objects', requireBoardRole('viewer'), async (req
  */
 versionsRouter.post('/:versionId/restore', requireBoardRole('editor'), async (req, res) => {
   const boardId = String(req.params.boardId);
+  if (!digitsRe.test(String(req.params.versionId))) throw new HttpError(404, 'version not found');
   const old = await loadVersionDoc(boardId, String(req.params.versionId));
   if (!old) throw new HttpError(404, 'version not found');
   const room = await getRoom(boardId);
