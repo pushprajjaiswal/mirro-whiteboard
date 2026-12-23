@@ -308,7 +308,11 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
       if (box && d.points.length > 1 && (box.w > 1 || box.h > 1)) {
         const bw = Math.max(box.w, 1), bh = Math.max(box.h, 1);
         const points = d.points.flatMap((p) => [(p.x - box.x) / bw, (p.y - box.y) / bh]);
-        store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: DEFAULT_COLORS.draw, strokeWidth: 2 });
+        const id = store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: DEFAULT_COLORS.draw, strokeWidth: 2 });
+        // Select it so the toolbar's color/stroke-width controls show up right away --
+        // the tool itself stays on the pen (see below), so this just swaps which stroke
+        // the controls apply to as soon as you draw the next one.
+        setSelected(new Set([id]));
       }
       // Unlike the other shape tools, the pen stays active after a stroke: sketching is
       // naturally a multi-stroke gesture, so switching back to Select every time would
