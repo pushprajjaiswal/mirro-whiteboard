@@ -10,7 +10,7 @@ import { HistoryPanel } from './HistoryPanel';
 import { SharePanel } from './SharePanel';
 import { exportPDF, exportPNG, exportSVG } from './exporter';
 import { TEMPLATES, placeTemplate } from './templates';
-import { DRAW_COLORS, FONT_FAMILIES, SHAPE_COLORS, STICKY_COLORS, type Obj, type FontFamily, type TextAlign } from './types';
+import { DEFAULT_COLORS, DRAW_COLORS, FONT_FAMILIES, SHAPE_COLORS, STICKY_COLORS, type Obj, type FontFamily, type TextAlign } from './types';
 import { NotificationBell } from '../pages/NotificationBell';
 
 interface BoardInfo { id: string; title: string; workspace_name: string; role: Role }
@@ -38,6 +38,10 @@ export function BoardPage() {
   const [store, setStore] = useState<BoardStore | null>(null);
   const view = useMemo(() => new ViewState(), [boardId]);
   const [tool, setTool] = useState<Tool>('select');
+  // The style the *next* stroke is drawn with -- picking a color before drawing (no
+  // selection yet) needs somewhere to live other than an already-created object.
+  const [penColor, setPenColor] = useState(DEFAULT_COLORS.draw);
+  const [penWidth, setPenWidth] = useState(2);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [tab, setTab] = useState<PanelTab>(null);
   const [focusComment, setFocusComment] = useState<string | null>(null);
@@ -171,6 +175,7 @@ export function BoardPage() {
         <Canvas
           store={store} view={view} tool={tool} setTool={setTool} selected={selected} setSelected={setSelected}
           canEdit={editable && !preview} previewObjects={preview?.objects ?? null}
+          penColor={penColor} penWidth={penWidth}
           onOpenComments={(id) => { setFocusComment(id); setTab('comments'); }}
         />
 
@@ -226,7 +231,13 @@ export function BoardPage() {
           // rightmost buttons (Delete) don't end up hidden underneath the panel.
           <SelectionBar objs={selObjs} store={store} shiftForPanel={!!tab}
             onDelete={() => { store.remove(selected); setSelected(new Set()); }}
-            onComment={selObjs.length === 1 ? () => { setFocusComment(selObjs[0].id); setTab('comments'); } : undefined} />
+            onComment={selObjs.length === 1 ? () => { setFocusComment(selObjs[0].id); setTab('comments'); } : undefined}
+            onDrawStyleChange={(c, w) => { if (c !== undefined) setPenColor(c); if (w !== undefined) setPenWidth(w); }} />
+        )}
+        {editable && !preview && selObjs.length === 0 && tool === 'draw' && (
+          // No stroke exists yet to attach a color to -- pick the style the *next* one
+          // will use instead, same bar shape as the selection bar.
+          <PenStyleBar color={penColor} setColor={setPenColor} width={penWidth} setWidth={setPenWidth} shiftForPanel={!!tab} />
         )}
 
         <nav className="panel-tabs">
@@ -258,18 +269,21 @@ const FONT_SIZES: [string, number][] = [['S', 12], ['M', 18], ['L', 28], ['XL', 
 const STROKE_WIDTHS: [string, number][] = [['Thin', 1.5], ['Bold', 3], ['Extra bold', 6]];
 const ALIGNS: [TextAlign, string][] = [['left', '⟸'], ['center', '≡'], ['right', '⟹']];
 
-function SelectionBar({ objs, store, onDelete, onComment, shiftForPanel }: { objs: Obj[]; store: BoardStore; onDelete: () => void; onComment?: () => void; shiftForPanel?: boolean }) {
+function SelectionBar({ objs, store, onDelete, onComment, shiftForPanel, onDrawStyleChange }: {
+  objs: Obj[]; store: BoardStore; onDelete: () => void; onComment?: () => void; shiftForPanel?: boolean;
+  onDrawStyleChange?: (color?: string, strokeWidth?: number) => void;
+}) {
   const allSticky = objs.every((o) => o.type === 'sticky');
   const allDraw = objs.every((o) => o.type === 'draw');
   const allText = objs.every((o) => o.type === 'text');
   const colors = allDraw ? DRAW_COLORS : allSticky ? STICKY_COLORS : SHAPE_COLORS;
   const shapes = objs.filter((o) => o.type !== 'connector');
   const texts = objs.filter((o) => o.type === 'text');
-  const setColor = (c: string) => store.updateMany(shapes.map((o) => [o.id, { color: c }]));
+  const setColor = (c: string) => { store.updateMany(shapes.map((o) => [o.id, { color: c }])); if (allDraw) onDrawStyleChange?.(c, undefined); };
   const setSize = (n: number) => store.updateMany(shapes.map((o) => [o.id, { fontSize: n }]));
   const setFamily = (f: FontFamily) => store.updateMany(texts.map((o) => [o.id, { fontFamily: f }]));
   const setAlign = (a: TextAlign) => store.updateMany(texts.map((o) => [o.id, { textAlign: a }]));
-  const setStrokeWidth = (n: number) => store.updateMany(shapes.map((o) => [o.id, { strokeWidth: n }]));
+  const setStrokeWidth = (n: number) => { store.updateMany(shapes.map((o) => [o.id, { strokeWidth: n }])); if (allDraw) onDrawStyleChange?.(undefined, n); };
   return (
     <div className="selection-bar" style={shiftForPanel ? { transform: 'translateX(calc(-50% - 180px))' } : undefined}>
       <span className="small muted">{objs.length} selected</span>
@@ -288,6 +302,27 @@ function SelectionBar({ objs, store, onDelete, onComment, shiftForPanel }: { obj
       <button className="tool sm" title="Bring to front" onClick={() => { let z = store.topZ(); store.updateMany(shapes.filter((o) => o.type !== 'frame').map((o) => [o.id, { z: ++z }])); }}>⤒</button>
       {onComment && <button className="tool sm" title="Comment" onClick={onComment}>💬</button>}
       <button className="tool sm danger" title="Delete (Del)" onClick={onDelete}>🗑</button>
+    </div>
+  );
+}
+
+/** Shown instead of SelectionBar while the pen is active but nothing is drawn/selected
+ * yet, so you can pick a color before the first stroke, not only after it. */
+function PenStyleBar({ color, setColor, width, setWidth, shiftForPanel }: {
+  color: string; setColor: (c: string) => void; width: number; setWidth: (n: number) => void; shiftForPanel?: boolean;
+}) {
+  return (
+    <div className="selection-bar" style={shiftForPanel ? { transform: 'translateX(calc(-50% - 180px))' } : undefined}>
+      <span className="small muted">Pen</span>
+      {DRAW_COLORS.map((c) => (
+        <button key={c} className={`swatch ${c === color ? 'active' : ''}`} style={{ background: c }} onClick={() => setColor(c)} title={c} />
+      ))}
+      <span className="bar-sep" />
+      {STROKE_WIDTHS.map(([label, n]) => (
+        <button key={label} className={`tool sm ${n === width ? 'active' : ''}`} title={label} onClick={() => setWidth(n)}>
+          <span style={{ display: 'inline-block', width: 16, height: Math.min(n, 6), background: '#1E293B', borderRadius: 2 }} />
+        </button>
+      ))}
     </div>
   );
 }

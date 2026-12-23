@@ -16,6 +16,9 @@ interface Props {
   canEdit: boolean;
   previewObjects?: Obj[] | null;
   onOpenComments?: (objectId: string) => void;
+  /** Style the *next* freehand stroke is drawn with (see BoardPage's PenStyleBar). */
+  penColor?: string;
+  penWidth?: number;
 }
 
 type Drag =
@@ -36,7 +39,7 @@ const MAX_STROKE_POINTS = 2000;
 
 let clipboard: Obj[] = [];
 
-export function Canvas({ store, view, tool, setTool, selected, setSelected, canEdit, previewObjects, onOpenComments }: Props) {
+export function Canvas({ store, view, tool, setTool, selected, setSelected, canEdit, previewObjects, onOpenComments, penColor, penWidth }: Props) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragRef = useRef<Drag | null>(null);
@@ -44,6 +47,10 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
   const spaceDown = useRef(false);
   const selRef = useRef(selected);
   selRef.current = selected;
+  const penColorRef = useRef(penColor ?? DEFAULT_COLORS.draw);
+  penColorRef.current = penColor ?? DEFAULT_COLORS.draw;
+  const penWidthRef = useRef(penWidth ?? 2);
+  penWidthRef.current = penWidth ?? 2;
   const [editing, setEditing] = useState<string | null>(null);
   const [, force] = useState(0);
   const lastCursorSent = useRef(0);
@@ -77,7 +84,7 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
         commentCounts: previewObjects ? {} : store.commentCounts,
         marquee: d?.kind === 'marquee' ? normBox(d.x0, d.y0, d.x1, d.y1) : d?.kind === 'create' ? normBox(d.x0, d.y0, d.x1, d.y1) : null,
         connectorDraft: d?.kind === 'connector' ? { x1: d.x0, y1: d.y0, x2: d.x1, y2: d.y1 } : null,
-        drawDraft: d?.kind === 'drawing' ? { points: d.points, color: DEFAULT_COLORS.draw, strokeWidth: 2 } : null,
+        drawDraft: d?.kind === 'drawing' ? { points: d.points, color: penColorRef.current, strokeWidth: penWidthRef.current } : null,
       });
       // Live cursors, drawn in screen space.
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -308,7 +315,7 @@ export function Canvas({ store, view, tool, setTool, selected, setSelected, canE
       if (box && d.points.length > 1 && (box.w > 1 || box.h > 1)) {
         const bw = Math.max(box.w, 1), bh = Math.max(box.h, 1);
         const points = d.points.flatMap((p) => [(p.x - box.x) / bw, (p.y - box.y) / bh]);
-        const id = store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: DEFAULT_COLORS.draw, strokeWidth: 2 });
+        const id = store.create({ type: 'draw', x: Math.round(box.x), y: Math.round(box.y), w: Math.round(bw), h: Math.round(bh), points, color: penColorRef.current, strokeWidth: penWidthRef.current });
         // Select it so the toolbar's color/stroke-width controls show up right away --
         // the tool itself stays on the pen (see below), so this just swaps which stroke
         // the controls apply to as soon as you draw the next one.
