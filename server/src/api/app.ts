@@ -6,7 +6,7 @@ import { config } from '../config.js';
 import { requireAuth } from '../auth.js';
 import { authRouter } from './routes/auth.js';
 import { workspacesRouter } from './routes/workspaces.js';
-import { boardsRouter, shareRouter } from './routes/boards.js';
+import { boardsRouter, getShareInfo, shareRouter } from './routes/boards.js';
 import { objectsRouter } from './routes/objects.js';
 import { versionsRouter } from './routes/versions.js';
 import { commentsRouter, notificationsRouter } from './routes/comments.js';
@@ -33,7 +33,7 @@ export function createApp() {
   if (config.evalHooks) app.use('/api/eval', evalRouter);
   app.use('/api/internal', internalRouter);
   app.use('/api/auth', authRouter);
-  app.get('/api/share/:token', (req, res, next) => shareRouter(req, res, next));
+  app.get('/api/share/:token', getShareInfo);
   app.use('/api/share', requireAuth, shareRouter);
   app.use('/api/workspaces', requireAuth, workspacesRouter);
   app.use('/api/boards/:boardId/objects', requireAuth, objectsRouter);

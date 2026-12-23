@@ -1,4 +1,4 @@
-import { Router } from 'express';
+import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { randomBytes } from 'node:crypto';
 import { one, query } from '../../db.js';
@@ -109,12 +109,20 @@ boardsRouter.delete('/:boardId/share-links/:token', requireBoardRole('owner'), a
   res.json({ ok: true });
 });
 
-shareRouter.get('/:token', async (req, res) => {
+/**
+ * Looking up a share link's info (title/role) must work before the visitor is signed
+ * in -- that's the whole point of the "log in or sign up to join" screen. It's wired as
+ * a plain app.get in app.ts rather than a shareRouter.get: a sub-router invoked directly
+ * as a function (not mounted with app.use) sees the *unstripped* request path, so its
+ * own '/:token' route never matches and every call falls through to the authenticated
+ * mount below instead, 401ing everyone who isn't logged in yet.
+ */
+export async function getShareInfo(req: Request, res: Response) {
   const l = await one(`SELECT s.role, b.id AS board_id, b.title FROM share_links s JOIN boards b ON b.id = s.board_id
                         WHERE s.token = $1 AND NOT s.revoked`, [req.params.token]);
   if (!l) throw new HttpError(404, 'link is invalid or was revoked');
   res.json(l);
-});
+}
 
 shareRouter.post('/:token/accept', async (req, res) => {
   const l = await one<{ role: Role; board_id: string }>(
